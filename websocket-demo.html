@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Music API - WebSocket Demo</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+            font-weight: bold;
+        }
+        .connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        .disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .message {
+            background: #e7f3ff;
+            padding: 15px;
+            margin: 10px 0;
+            border-left: 4px solid #2196F3;
+            border-radius: 5px;
+        }
+        .album-info {
+            margin: 5px 0;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .disconnect-btn {
+            background: #f44336;
+        }
+        .disconnect-btn:hover {
+            background: #da190b;
+        }
+        #notifications {
+            max-height: 400px;
+            overflow-y: auto;
+            margin-top: 20px;
+        }
+        .timestamp {
+            color: #666;
+            font-size: 0.9em;
+        }
+        code {
+            background: #f4f4f4;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎵 Music API - WebSocket Demo</h1>
+        
+        <p>Esta página demonstra a funcionalidade WebSocket da Music API. Conecte-se para receber notificações em tempo real quando novos álbuns forem cadastrados.</p>
+        
+        <div id="status" class="status disconnected">
+            Status: Desconectado
+        </div>
+        
+        <div>
+            <button id="connectBtn" onclick="connect()">Conectar</button>
+            <button id="disconnectBtn" onclick="disconnect()" disabled class="disconnect-btn">Desconectar</button>
+        </div>
+        
+        <h2>📢 Notificações de Novos Álbuns</h2>
+        <div id="notifications">
+            <p style="color: #999;">Aguardando notificações...</p>
+        </div>
+        
+        <h2>💡 Como Testar</h2>
+        <ol>
+            <li>Clique em "Conectar" acima</li>
+            <li>Abra o Swagger em outra aba: <a href="http://localhost:8080/swagger-ui.html" target="_blank">http://localhost:8080/swagger-ui.html</a></li>
+            <li>Faça login e obtenha o token JWT</li>
+            <li>Crie um novo álbum usando o endpoint <code>POST /api/v1/albums</code></li>
+            <li>Veja a notificação aparecer aqui em tempo real!</li>
+        </ol>
+        
+        <h2>🔧 Detalhes Técnicos</h2>
+        <ul>
+            <li><strong>Protocolo:</strong> STOMP over SockJS</li>
+            <li><strong>Endpoint:</strong> ws://localhost:8080/ws</li>
+            <li><strong>Tópico:</strong> /topic/albums</li>
+            <li><strong>Fallback:</strong> Long polling (quando WebSocket não disponível)</li>
+        </ul>
+    </div>
+
+    <script>
+        let stompClient = null;
+        let notificationCount = 0;
+
+        function connect() {
+            const socket = new SockJS('http://localhost:8080/ws');
+            stompClient = Stomp.over(socket);
+            
+            // Desabilitar logs do STOMP para produção
+            stompClient.debug = null;
+            
+            document.getElementById('connectBtn').disabled = true;
+            document.getElementById('status').textContent = 'Status: Conectando...';
+            document.getElementById('status').className = 'status';
+            
+            stompClient.connect({}, function(frame) {
+                console.log('Connected: ' + frame);
+                document.getElementById('status').textContent = 'Status: Conectado ✓';
+                document.getElementById('status').className = 'status connected';
+                document.getElementById('disconnectBtn').disabled = false;
+                
+                // Subscribe to album notifications
+                stompClient.subscribe('/topic/albums', function(message) {
+                    showNotification(JSON.parse(message.body));
+                });
+                
+                showMessage('Conectado com sucesso! Aguardando notificações de novos álbuns...', 'info');
+            }, function(error) {
+                console.error('Connection error: ' + error);
+                document.getElementById('status').textContent = 'Status: Erro na conexão ✗';
+                document.getElementById('status').className = 'status disconnected';
+                document.getElementById('connectBtn').disabled = false;
+                
+                showMessage('Erro ao conectar. Verifique se a API está rodando.', 'error');
+            });
+        }
+
+        function disconnect() {
+            if (stompClient !== null) {
+                stompClient.disconnect();
+            }
+            document.getElementById('status').textContent = 'Status: Desconectado';
+            document.getElementById('status').className = 'status disconnected';
+            document.getElementById('connectBtn').disabled = false;
+            document.getElementById('disconnectBtn').disabled = true;
+            
+            showMessage('Desconectado do servidor.', 'info');
+        }
+
+        function showNotification(album) {
+            notificationCount++;
+            const notifications = document.getElementById('notifications');
+            
+            // Remove mensagem inicial se existir
+            if (notificationCount === 1) {
+                notifications.innerHTML = '';
+            }
+            
+            const timestamp = new Date().toLocaleTimeString('pt-BR');
+            const artistNames = album.artistIds ? album.artistIds.join(', ') : 'N/A';
+            
+            const notificationHtml = `
+                <div class="message">
+                    <strong>🎵 Novo Álbum Cadastrado!</strong><br>
+                    <div class="album-info">
+                        <strong>Título:</strong> ${album.title}<br>
+                        <strong>Ano:</strong> ${album.releaseYear || 'N/A'}<br>
+                        <strong>ID:</strong> ${album.id}<br>
+                        <strong>Artista(s):</strong> ${artistNames}
+                    </div>
+                    <span class="timestamp">${timestamp}</span>
+                </div>
+            `;
+            
+            notifications.insertAdjacentHTML('afterbegin', notificationHtml);
+            
+            // Notificação do navegador (se permitido)
+            if (Notification.permission === 'granted') {
+                new Notification('Novo Álbum!', {
+                    body: `${album.title} foi cadastrado na Music API`,
+                    icon: '🎵'
+                });
+            }
+        }
+
+        function showMessage(text, type) {
+            const notifications = document.getElementById('notifications');
+            const className = type === 'error' ? 'message error' : 'message';
+            const timestamp = new Date().toLocaleTimeString('pt-BR');
+            
+            const messageHtml = `
+                <div class="${className}">
+                    ${text}<br>
+                    <span class="timestamp">${timestamp}</span>
+                </div>
+            `;
+            
+            notifications.insertAdjacentHTML('afterbegin', messageHtml);
+        }
+
+        // Solicitar permissão para notificações do navegador
+        if ('Notification' in window && Notification.permission === 'default') {
+            Notification.requestPermission();
+        }
+
+        // Conectar automaticamente ao carregar a página
+        window.onload = function() {
+            setTimeout(() => {
+                console.log('Tentando conectar automaticamente...');
+            }, 1000);
+        };
+    </script>
+</body>
+</html>

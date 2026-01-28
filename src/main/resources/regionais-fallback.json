@@ -1,0 +1,5 @@
+[
+  { "id": 1, "nome": "Regional Centro", "ativo": true },
+  { "id": 2, "nome": "Regional Norte", "ativo": true },
+  { "id": 3, "nome": "Regional Sul", "ativo": true }
+]
