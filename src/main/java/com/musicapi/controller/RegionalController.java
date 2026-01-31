@@ -38,4 +38,11 @@ public class RegionalController {
         regionalService.syncRegionais();
         return ResponseEntity.ok("Synchronization completed");
     }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Inactivate a regional (soft delete)")
+    public ResponseEntity<Void> deleteRegional(@PathVariable Integer id) {
+        regionalService.deleteRegional(id);
+        return ResponseEntity.noContent().build();
+    }
 }

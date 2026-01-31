@@ -134,6 +134,16 @@ public class RegionalService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional
+    public void deleteRegional(Integer id) {
+        Regional regional = regionalRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Regional not found"));
+        
+        // Soft delete - just inactivate
+        regional.setAtivo(false);
+        regionalRepository.save(regional);
+    }
+
     private RegionalDTO convertToDTO(Regional regional) {
         RegionalDTO dto = new RegionalDTO();
         dto.setId(regional.getId());

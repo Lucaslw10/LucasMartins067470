@@ -6,6 +6,8 @@ import com.musicapi.entity.Artist;
 import com.musicapi.repository.AlbumRepository;
 import com.musicapi.repository.ArtistRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -34,6 +36,7 @@ public class AlbumService {
     private SimpMessagingTemplate messagingTemplate;
 
     @Transactional
+    @CacheEvict(value = "albums", allEntries = true)
     public AlbumDTO createAlbum(AlbumDTO dto) {
         Album album = new Album();
         album.setTitle(dto.getTitle());
@@ -55,6 +58,7 @@ public class AlbumService {
     }
 
     @Transactional
+    @CacheEvict(value = "albums", allEntries = true)
     public AlbumDTO updateAlbum(Long id, AlbumDTO dto) {
         Album album = albumRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Album not found"));
@@ -71,12 +75,14 @@ public class AlbumService {
         return convertToDTO(updated);
     }
 
+    @Cacheable(value = "albums", key = "#id")
     public AlbumDTO getAlbum(Long id) {
         Album album = albumRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Album not found"));
         return convertToDTO(album);
     }
 
+    @Cacheable(value = "albums", key = "#page + '_' + #size + '_' + #sortBy + '_' + #sortDir")
     public Page<AlbumDTO> getAllAlbums(int page, int size, String sortBy, String sortDir) {
         Sort sort = sortDir.equalsIgnoreCase("desc") ? 
                 Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
@@ -86,12 +92,14 @@ public class AlbumService {
                 .map(this::convertToDTO);
     }
 
+    @Cacheable(value = "albums", key = "#type.name() + '_' + #page + '_' + #size")
     public Page<AlbumDTO> getAlbumsByArtistType(Artist.ArtistType type, int page, int size) {
         Pageable pageable = PageRequest.of(page, size);
         return albumRepository.findByArtistType(type, pageable)
                 .map(this::convertToDTO);
     }
 
+    @Cacheable(value = "albums", key = "#artistName + '_' + #page + '_' + #size + '_' + #sortDir")
     public Page<AlbumDTO> searchAlbumsByArtistName(String artistName, int page, int size, String sortDir) {
         Sort sort = sortDir.equalsIgnoreCase("desc") ? 
                 Sort.by("title").descending() : Sort.by("title").ascending();
@@ -99,6 +107,25 @@ public class AlbumService {
         
         return albumRepository.findByArtistName(artistName, pageable)
                 .map(this::convertToDTO);
+    }
+
+    @Transactional
+    @CacheEvict(value = "albums", allEntries = true)
+    public void deleteAlbum(Long id) {
+        Album album = albumRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Album not found"));
+        
+        // Remove all covers from MinIO before deleting the album
+        album.getCovers().forEach(cover -> {
+            try {
+                minioService.deleteObject(cover.getObjectKey());
+            } catch (Exception e) {
+                // Log error but continue deletion
+                System.err.println("Failed to delete cover: " + cover.getObjectKey());
+            }
+        });
+        
+        albumRepository.delete(album);
     }
 
     private AlbumDTO convertToDTO(Album album) {

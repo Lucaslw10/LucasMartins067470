@@ -107,4 +107,8 @@ public class MinioService {
             throw new RuntimeException("Error deleting file from MinIO", e);
         }
     }
+
+    public void deleteObject(String objectName) {
+        deleteFile(objectName);
+    }
 }
